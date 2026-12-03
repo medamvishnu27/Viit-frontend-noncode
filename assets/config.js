@@ -16,6 +16,8 @@ var N8N_BASE_URL = 'https://vishnu007.app.n8n.cloud/webhook/';
 window.VIIT_CONFIG = {
   mode: /YOUR-N8N-INSTANCE/.test(N8N_BASE_URL) ? 'demo' : 'live',
   baseUrl: N8N_BASE_URL,
-  counsellorKey: 'csl-7Hq2-pL9x-Vm4Z-2026',   // only used in DEMO mode – in LIVE mode n8n checks the key
-  adminKey: 'adm-Qw8e-Rt5Y-Ub3N-2026'
+  // NEVER put real staff keys here: this file is public on the website.
+  // Staff sign in with email/phone + password (workflow 5); n8n hands their key back after verifying them.
+  counsellorKey: '',
+  adminKey: ''
 };

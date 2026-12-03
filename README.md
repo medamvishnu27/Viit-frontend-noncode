@@ -5,7 +5,7 @@ It talks to four n8n workflows over webhooks.
 
 | Role | Page | What it does |
 |---|---|---|
-| Everyone | `index.html` | Sign-in with role selection |
+| Everyone | `index.html` | Sign in / create account with role selection (checked by workflow 5 against the Users sheet) |
 | Student | `student.html` | AI FAQ assistant, request a counsellor, check ticket |
 | Student | `apply.html` | Upload certificates (AI pre-check), track status |
 | Counsellor | `counsellor.html` | Reply to handoff tickets |
@@ -23,9 +23,9 @@ var N8N_BASE_URL = 'https://your-name.app.n8n.cloud/webhook';
 - Use the **production** webhook base (`/webhook`, not `/webhook-test`), no trailing slash.
 - Every workflow must be **Active / Published**.
 - Each Webhook node keeps **Allowed Origins = `*`** (already set in the workflow JSON), or set it to your Vercel domain.
-- Staff keys typed on the login page are checked by n8n (`__COUNSELLOR_KEY__`, `__ADMIN_KEY__` in the workflows).
+- Login uses workflow 5 (`viit-auth-login`, `viit-auth-register`) – see `docs/06-LOGIN-WORKFLOW.md` in the agent repo. Never put staff keys in `config.js`: it is public.
 
-While the URL is the placeholder, the site runs in **DEMO** mode (sample data in the browser; keys `demo-counsellor` / `demo-admin`).
+While the URL is the placeholder, the site runs in **DEMO** mode (sample data in the browser; demo staff logins `counsellor@demo.viit` / `admin@demo.viit`, password `demo1234`).
 
 ## Deploy to Vercel
 

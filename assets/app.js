@@ -77,7 +77,9 @@
     stats: function (key) { return http('GET', 'viit-admin-stats', { key: key }); },
     docSubmit: function (fields, file) { return upload('viit-doc-submit', fields, file); },
     docStatus: function (appId, contact) { return http('GET', 'viit-doc-status', { application_id: appId, contact: contact }); },
-    docStaff: function (key, action, payload) { return http('POST', 'viit-doc-staff', null, Object.assign({ key: key, action: action }, payload || {})); }
+    docStaff: function (key, action, payload) { return http('POST', 'viit-doc-staff', null, Object.assign({ key: key, action: action }, payload || {})); },
+    login: function (identifier, password, role) { return http('POST', 'viit-auth-login', null, { identifier: identifier, password: password, role: role }); },
+    register: function (p) { return http('POST', 'viit-auth-register', null, p); }
   };
 
   var DOC_TYPES = [['ssc', 'SSC / 10th marks memo'], ['inter', 'Intermediate / 12th marks memo'], ['diploma', 'Diploma marks memo'],
@@ -106,7 +108,56 @@
     return all.some(function (o) { return o !== r && o.application_id === r.application_id && o.doc_type === r.doc_type && o.status !== 'Requested by Staff' && o.file_name && (Date.parse(o.submitted_at) || 0) > t; });
   }
 
+  /* DEMO accounts live only in this browser. Mirrors workflow 5 (Users tab) rules. */
+  var DEMO_USERS = 'viit_demo_users';
+  async function sha(s) {
+    var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function digits10(s) { return String(s || '').replace(/\D/g, '').slice(-10); }
+  async function demoUsers() {
+    var u = null; try { u = JSON.parse(localStorage.getItem(DEMO_USERS) || 'null'); } catch (e) {}
+    if (!u) {
+      u = [];
+      var seed = [['Demo Counsellor', 'counsellor@demo.viit', 'counsellor'], ['Demo Admin', 'admin@demo.viit', 'admin']];
+      for (var i = 0; i < seed.length; i++) u.push({ user_id: 'U-DEMO' + i, name: seed[i][0], email: seed[i][1], phone: '', role: seed[i][2], status: 'active', salt: 'demo', password_hash: await sha('demo' + 'demo1234'), failed_count: 0, locked_until: '' });
+      localStorage.setItem(DEMO_USERS, JSON.stringify(u));
+    }
+    return u;
+  }
+
   var DEMO = {
+    register: async function (p) {
+      await sleep(400);
+      var users = await demoUsers(), name = clean(p.name, 80), email = clean(p.email, 100).toLowerCase(), phone = clean(p.phone, 20), pw = String(p.password || '');
+      if (!name) return { ok: false, error: 'Please enter your name.' };
+      if (!email && !phone) return { ok: false, error: 'Please enter an email address or phone number.' };
+      if (pw.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+      if (p.role !== 'student' && String(p.invite_code || '').trim() !== DEMO_KEYS[p.role]) return { ok: false, error: 'Invalid staff invite code for the ' + p.role + ' role.' };
+      if (users.some(function (u) { return (email && u.email === email) || (phone && digits10(u.phone).length === 10 && digits10(u.phone) === digits10(phone)); }))
+        return { ok: false, error: 'An account with this email or phone already exists. Please sign in instead.' };
+      var salt = Math.random().toString(36).slice(2), u = { user_id: 'U-' + Date.now().toString(36).toUpperCase(), name: name, email: email, phone: phone, role: p.role, status: 'active', salt: salt, password_hash: await sha(salt + pw), failed_count: 0, locked_until: '' };
+      users.push(u); localStorage.setItem(DEMO_USERS, JSON.stringify(users));
+      return { ok: true, user: { user_id: u.user_id, name: name, role: u.role } };
+    },
+    login: async function (identifier, password, role) {
+      await sleep(400);
+      var users = await demoUsers(), id = String(identifier || '').trim().toLowerCase();
+      var u = users.filter(function (x) { return id.indexOf('@') > -1 ? x.email === id : (digits10(id).length === 10 && digits10(x.phone) === digits10(id)); })[0];
+      if (!u) return { ok: false, error: 'Incorrect email/phone or password.' };
+      if (u.status !== 'active') return { ok: false, error: 'This account is disabled. Please contact the admissions office.' };
+      if (u.locked_until && Date.parse(u.locked_until) > Date.now()) return { ok: false, error: 'Too many failed attempts. Try again later.' };
+      if (await sha(u.salt + password) !== u.password_hash) {
+        u.failed_count = (u.failed_count || 0) + 1;
+        var locked = u.failed_count >= 5;
+        if (locked) { u.failed_count = 0; u.locked_until = new Date(Date.now() + 15 * 60000).toISOString(); }
+        localStorage.setItem(DEMO_USERS, JSON.stringify(users));
+        return { ok: false, error: locked ?'Too many failed attempts. Your account is locked for 15 minutes.' : 'Incorrect email/phone or password.' };
+      }
+      if (u.role !== role) return { ok: false, error: 'This account is registered as ' + u.role + '. Choose that role to sign in.' };
+      u.failed_count = 0; u.locked_until = ''; localStorage.setItem(DEMO_USERS, JSON.stringify(users));
+      return { ok: true, user: { user_id: u.user_id, name: u.name, email: u.email, phone: u.phone, role: u.role }, key: role === 'student' ? '' : DEMO_KEYS[role] };
+    },
     chat: async function (q, sid) {
       await sleep(350);
       var d = db(), res = window.viitAnswer(q, d.faqs);

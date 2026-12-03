@@ -30,10 +30,15 @@
 
   <section class="auth-panel">
     <div class="auth-card">
-      <h2>Welcome back</h2>
-      <p class="sub">Choose your role to sign in to the admissions portal.</p>
+      <h2 id="title">Welcome back</h2>
+      <p class="sub" id="subtitle">Choose your role and sign in to the admissions portal.</p>
 
       <div id="already" class="okmsg hide"></div>
+
+      <div class="modes" role="tablist">
+        <button type="button" class="mode on" data-mode="login" role="tab">Sign in</button>
+        <button type="button" class="mode" data-mode="register" role="tab">Create account</button>
+      </div>
 
       <div class="roles" role="radiogroup" aria-label="Select your role">
         <button type="button" class="role" data-role="student" role="radio"><span class="ri"><i data-i="cap"></i></span><b>Student</b><span>Ask questions &amp; upload documents</span></button>
@@ -42,22 +47,37 @@
       </div>
 
       <form class="auth-form" id="form" autocomplete="on" novalidate>
-        <label for="f_name">Full name</label>
-        <div class="field"><i data-i="user"></i><input id="f_name" autocomplete="name" maxlength="80" placeholder="Your full name"></div>
-
-        <div id="g_contact">
-          <label for="f_contact">Phone or email <small>(used to find your tickets &amp; documents)</small></label>
-          <div class="field"><i data-i="mail"></i><input id="f_contact" autocomplete="email" maxlength="100" placeholder="9876543210 or you@example.com"></div>
+        <div class="reg-only hide">
+          <label for="f_name">Full name</label>
+          <div class="field"><i data-i="user"></i><input id="f_name" autocomplete="name" maxlength="80" placeholder="Your full name"></div>
         </div>
 
-        <div id="g_key" class="hide">
-          <label for="f_key"><span id="keyLabel">Access key</span></label>
-          <div class="field"><i data-i="key"></i><input id="f_key" type="password" autocomplete="current-password" placeholder="••••••••••"></div>
+        <div class="login-only">
+          <label for="f_ident">Email or phone</label>
+          <div class="field"><i data-i="mail"></i><input id="f_ident" autocomplete="username" maxlength="100" placeholder="you@example.com or 9876543210"></div>
+        </div>
+        <div class="reg-only hide row" style="gap:12px">
+          <div><label for="f_email">Email</label><div class="field"><i data-i="mail"></i><input id="f_email" type="email" autocomplete="email" maxlength="100" placeholder="you@example.com"></div></div>
+          <div><label for="f_phone">Phone</label><div class="field"><i data-i="phone"></i><input id="f_phone" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="9876543210"></div></div>
+        </div>
+
+        <label for="f_pw">Password <small class="reg-only hide">(at least 8 characters)</small></label>
+        <div class="field pw"><i data-i="lock"></i><input id="f_pw" type="password" autocomplete="current-password" maxlength="128" placeholder="••••••••"><button type="button" class="eye" id="pwToggle" aria-label="Show password">Show</button></div>
+
+        <div class="reg-only hide">
+          <label for="f_pw2">Confirm password</label>
+          <div class="field"><i data-i="lock"></i><input id="f_pw2" type="password" autocomplete="new-password" maxlength="128" placeholder="••••••••"></div>
+        </div>
+
+        <div id="g_invite" class="hide">
+          <label for="f_invite">Staff invite code <small>(from the admissions office)</small></label>
+          <div class="field"><i data-i="key"></i><input id="f_invite" type="password" autocomplete="off" placeholder="Invite code"></div>
         </div>
 
         <div id="msg"></div>
-        <button class="primary block" id="go" type="submit" style="margin-top:18px"><span id="goTxt">Continue as Student</span> <i data-i="arrow"></i></button>
+        <button class="primary block" id="go" type="submit" style="margin-top:18px"></button>
         <div class="hintbox" id="hint"><i data-i="lock"></i><span id="hintTxt"></span></div>
+        <p class="switch" id="switchLine"></p>
       </form>
 
       <div class="auth-meta">
@@ -75,36 +95,50 @@
 <script src="assets/shell.js"></script>
 <script>
 (function () {
-  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API, cfg = VIIT.cfg();
+  var $ = VIIT.$, $$ = VIIT.$$, esc = VIIT.esc, API = VIIT.API, cfg = VIIT.cfg();
   VIIT.mountSettings({ mount: $('#cfgMount'), always: true, gearClass: 'linkbtn', gearLabel: 'Connection settings' });
 
   var params = new URLSearchParams(location.search);
   var next = params.get('next') || '';
   var role = params.get('role') || localStorage.getItem('viit_last_role') || 'student';
+  var mode = params.get('mode') === 'register' ? 'register' : 'login';
   var NEXT_OK = { student: ['student.html', 'apply.html'], counsellor: ['counsellor.html', 'documents.html'], admin: ['admin.html', 'documents.html'] };
+  var LABEL = { student: 'Student', counsellor: 'Counsellor', admin: 'Admin' };
+  var demo = cfg.mode === 'demo';
+  if (!LABEL[role]) role = 'student';
 
-  var COPY = {
-    student: { btn: 'Continue as Student', hint: 'No password needed. Your phone or email links your tickets and documents.' },
-    counsellor: { btn: 'Sign in to Ticket Desk', key: 'Counsellor key', hint: cfg.mode === 'demo' ? 'Demo mode: use key demo-counsellor' : 'Use the counsellor key set in your n8n workflows.' },
-    admin: { btn: 'Sign in to Admin Console', key: 'Admin key', hint: cfg.mode === 'demo' ? 'Demo mode: use key demo-admin' : 'Use the admin key set in your n8n workflows.' }
-  };
+  function hint() {
+    if (mode === 'register') return role === 'student' ? 'Passwords are stored only as a salted hash – never in plain text.'
+      : 'Staff accounts need the invite code from the admissions office' + (demo ? ' (demo: demo-' + role + ').' : '.');
+    if (demo && role !== 'student') return 'Demo account: ' + role + '@demo.viit / demo1234';
+    return 'Every sign-in is verified against the admissions account register.';
+  }
+  function btnLabel() { return mode === 'login' ? 'Sign in as ' + LABEL[role] : 'Create ' + LABEL[role] + ' account'; }
 
-  function pick(r) {
-    role = COPY[r] ? r : 'student';
-    VIIT.$$('.role').forEach(function (b) { var on = b.dataset.role === role; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
-    $('#g_contact').classList.toggle('hide', role !== 'student');
-    $('#g_key').classList.toggle('hide', role === 'student');
-    $('#keyLabel').textContent = COPY[role].key || '';
-    $('#goTxt').textContent = COPY[role].btn;
-    $('#hintTxt').textContent = COPY[role].hint;
+  function render() {
+    $$('.role').forEach(function (b) { var on = b.dataset.role === role; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    $$('.mode').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); });
+    $$('.reg-only').forEach(function (el) { el.classList.toggle('hide', mode !== 'register'); });
+    $$('.login-only').forEach(function (el) { el.classList.toggle('hide', mode !== 'login'); });
+    $('#g_invite').classList.toggle('hide', !(mode === 'register' && role !== 'student'));
+    $('#f_pw').setAttribute('autocomplete', mode === 'login' ? 'current-password' : 'new-password');
+    $('#title').textContent = mode === 'login' ? 'Welcome back' : 'Create your account';
+    $('#subtitle').textContent = mode === 'login' ? 'Choose your role and sign in to the admissions portal.' : 'Choose your role and register in under a minute.';
+    $('#go').innerHTML = '<span>' + esc(btnLabel()) + '</span> ' + VIIT.icon('arrow');
+    $('#hintTxt').textContent = hint();
+    $('#switchLine').innerHTML = mode === 'login' ? 'New here? <button type="button" class="linkbtn" data-go="register">Create an account</button>'
+      : 'Already registered? <button type="button" class="linkbtn" data-go="login">Sign in</button>';
+    $('[data-go]').onclick = function () { setMode(this.dataset.go); };
     $('#msg').innerHTML = '';
   }
-  VIIT.$$('.role').forEach(function (b) { b.onclick = function () { pick(b.dataset.role); $('#f_name').focus(); }; });
+  function setMode(m) { mode = m; render(); (mode === 'login' ? $('#f_ident') : $('#f_name')).focus(); }
+  $$('.role').forEach(function (b) { b.onclick = function () { role = b.dataset.role; render(); }; });
+  $$('.mode').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
+  $('#pwToggle').onclick = function () {
+    var show = $('#f_pw').type === 'password'; $('#f_pw').type = show ? 'text' : 'password'; this.textContent = show ? 'Hide' : 'Show';
+  };
 
-  /* prefill */
-  var me = {}; try { me = JSON.parse(localStorage.getItem('viit_applicant') || '{}'); } catch (e) {}
-  $('#f_name').value = localStorage.getItem('viit_last_name') || me.name || '';
-  $('#f_contact').value = me.phone || me.email || '';
+  $('#f_ident').value = localStorage.getItem('viit_last_ident') || '';
 
   var cur = VIIT.session();
   if (cur && VIIT.ROLES[cur.role]) {
@@ -113,37 +147,53 @@
   }
 
   function err(m) { $('#msg').innerHTML = '<div class="err">' + esc(m) + '</div>'; }
-  function busy(on) {
+  function ok(m) { $('#msg').innerHTML = '<div class="okmsg">' + esc(m) + '</div>'; }
+  function busy(on, txt) {
     var b = $('#go'); b.disabled = on;
-    b.innerHTML = on ? '<span class="spin"></span> Verifying…' : '<span id="goTxt">' + esc(COPY[role].btn) + '</span> ' + VIIT.icon('arrow');
+    b.innerHTML = on ? '<span class="spin"></span> ' + esc(txt) : '<span>' + esc(btnLabel()) + '</span> ' + VIIT.icon('arrow');
+  }
+  function finish(r, identifier) {
+    var u = r.user || {};
+    VIIT.setSession({ role: u.role, name: u.name, user_id: u.user_id, contact: u.email || u.phone || identifier, key: r.key || '' });
+    localStorage.setItem('viit_last_role', u.role); localStorage.setItem('viit_last_ident', identifier);
+    location.href = NEXT_OK[u.role].indexOf(next) > -1 ? next : VIIT.ROLES[u.role].home;
+  }
+  async function signIn(identifier, pw) {
+    busy(true, 'Verifying…');
+    var r = await API.login(identifier, pw, role);
+    busy(false);
+    if (!r || !r.ok) { err((r && r.error) || 'Could not sign in. Please try again.'); return; }
+    if (!r.user || !VIIT.ROLES[r.user.role]) { err('Unexpected reply from the server.'); return; }
+    finish(r, identifier);
   }
 
   $('#form').addEventListener('submit', async function (e) {
     e.preventDefault();
-    var name = $('#f_name').value.trim();
-    if (!name) return err('Please enter your name.');
-    var session = { role: role, name: name };
-
-    if (role === 'student') {
-      var c = $('#f_contact').value.trim();
-      var isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c), isPhone = c.replace(/\D/g, '').length >= 10;
-      if (!isMail && !isPhone) return err('Enter a valid 10-digit phone number or email address.');
-      session.contact = c;
-    } else {
-      var k = $('#f_key').value.trim();
-      if (!k) return err('Enter your ' + COPY[role].key.toLowerCase() + '.');
-      busy(true);
-      var r = role === 'admin' ? await API.adminFaqs(k) : await API.listTickets(k, 'all');
-      busy(false);
-      if (!r || !r.ok) return err(r && r.error === 'Invalid access key' ? 'That key is not valid for the ' + COPY[role].key.replace(' key', '').toLowerCase() + ' role.' : ((r && r.error) || 'Could not verify the key.'));
-      session.key = k;
+    var pw = $('#f_pw').value;
+    if (mode === 'login') {
+      var id = $('#f_ident').value.trim();
+      if (!id) return err('Enter your email or phone number.');
+      if (!pw) return err('Enter your password.');
+      return signIn(id, pw);
     }
-    VIIT.setSession(session);
-    localStorage.setItem('viit_last_role', role); localStorage.setItem('viit_last_name', name);
-    location.href = NEXT_OK[role].indexOf(next) > -1 ? next : VIIT.ROLES[role].home;
+    var name = $('#f_name').value.trim(), email = $('#f_email').value.trim(), phone = $('#f_phone').value.trim();
+    if (!name) return err('Please enter your full name.');
+    if (!email && !phone) return err('Enter an email address or phone number.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Enter a valid email address.');
+    if (phone && phone.replace(/\D/g, '').length < 10) return err('Enter a valid 10-digit phone number.');
+    if (pw.length < 8) return err('Password must be at least 8 characters.');
+    if (pw !== $('#f_pw2').value) return err('Passwords do not match.');
+    var invite = $('#f_invite').value.trim();
+    if (role !== 'student' && !invite) return err('Enter the staff invite code.');
+    busy(true, 'Creating account…');
+    var r = await API.register({ name: name, email: email, phone: phone, password: pw, role: role, invite_code: role === 'student' ? '' : invite });
+    busy(false);
+    if (!r || !r.ok) return err((r && r.error) || 'Could not create the account.');
+    ok('Account created. Signing you in…');
+    signIn(email || phone, pw);
   });
 
-  pick(role);
+  render();
 })();
 </script>
 </body>

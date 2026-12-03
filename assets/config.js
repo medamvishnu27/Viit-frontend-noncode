@@ -11,11 +11,11 @@
    Every workflow must be Active/Published in n8n, and each Webhook node keeps
    "Allowed Origins" = * (already set in the provided workflow JSON).
    ========================================================================== */
-var N8N_BASE_URL = 'https://YOUR-N8N-INSTANCE.app.n8n.cloud/webhook';
+var N8N_BASE_URL = 'https://vishnu007.app.n8n.cloud/webhook/';
 
 window.VIIT_CONFIG = {
   mode: /YOUR-N8N-INSTANCE/.test(N8N_BASE_URL) ? 'demo' : 'live',
   baseUrl: N8N_BASE_URL,
-  counsellorKey: '',   // only used in DEMO mode – in LIVE mode n8n checks the key
-  adminKey: ''
+  counsellorKey: 'csl-7Hq2-pL9x-Vm4Z-2026',   // only used in DEMO mode – in LIVE mode n8n checks the key
+  adminKey: 'adm-Qw8e-Rt5Y-Ub3N-2026'
 };

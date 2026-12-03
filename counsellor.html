@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1437">
+<title>VIIT Admissions – Counsellor Desk</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-roles="counsellor">
+<header class="top">
+  <button class="ghost hide" id="btnOut" type="button">Sign out</button>
+</header>
+
+<div class="wrap">
+  <div class="pagehead">
+    <span class="ic"><i data-i="inbox"></i></span>
+    <div><h1>Ticket Desk</h1><p>Questions students escalated from the AI assistant – reply, set status and close the loop.</p></div>
+  </div>
+  <div class="card login hide" id="login">
+    <h2 style="margin-top:0">Session expired</h2><p class="muted" style="margin-top:-6px">Re-enter your counsellor key to continue.</p>
+    <label>Your name <small>(shown to the student as the replier)</small></label><input id="l_name" placeholder="e.g. Ms. Lakshmi">
+    <label>Counsellor key</label><input id="l_key" type="password" autocomplete="off">
+    <p class="muted" id="hint" style="font-size:13px"></p>
+    <div id="loginMsg"></div>
+    <button class="primary block" id="btnIn" type="button" style="margin-top:12px"><i data-i="lock"></i> Open tickets</button>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="row" style="align-items:center;margin-bottom:10px">
+      <div class="tabs" id="tabs" style="margin:0;flex:3"></div>
+      <div style="flex:0 0 auto;min-width:0"><button type="button" id="btnRefresh" class="small"><i data-i="refresh"></i> Refresh</button> <span class="muted" id="upd" style="font-size:12px"></span></div>
+    </div>
+    <div class="split">
+      <div class="tlist" id="list"></div>
+      <div class="card" id="detail"><div class="empty"><i data-i="ticket"></i><div>Select a ticket on the left to read and reply.</div></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API;
+  VIIT.mountSettings();
+  var cfg = VIIT.cfg();
+  $('#hint').textContent = cfg.mode === 'demo' ? 'DEMO mode: use key demo-counsellor' : 'LIVE mode: use the counsellor key you set in workflow 2.';
+
+  var key = sessionStorage.getItem('viit_ckey') || '', who = sessionStorage.getItem('viit_cname') || '';
+  var all = [], filter = 'open', selected = null, timer = null;
+  var STATUS = [['open', 'Open'], ['in_progress', 'In progress'], ['answered', 'Answered'], ['closed', 'Closed'], ['all', 'All']];
+  var TEMPLATES = {
+    '': '— Insert a template reply —',
+    docs: 'Please bring the original certificates and one set of photocopies as listed in the current admission notice for your route. Our office will confirm the exact checklist when you visit.',
+    fees: 'The fee depends on your programme, academic year and admission category. Please visit or call the admissions office with your allotment/rank details and we will confirm the applicable tuition and any separate charges.',
+    callback: 'Thank you for your query. We will call you on the number you provided within one working day to discuss this.'
+  };
+
+  async function signin() {
+    var k = $('#l_key').value.trim(), n = $('#l_name').value.trim();
+    if (!k) { $('#loginMsg').innerHTML = '<div class="err">Enter the counsellor key.</div>'; return; }
+    key = k; who = n || 'Counsellor';
+    var ok = await load(true);
+    if (ok) { sessionStorage.setItem('viit_ckey', key); sessionStorage.setItem('viit_cname', who); }
+  }
+  async function load(first) {
+    var r = await API.listTickets(key, 'all');
+    if (!r || !r.ok) {
+      if (first) $('#login').classList.remove('hide'), $('#loginMsg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not load tickets') + '</div>';
+      else VIIT.toast((r && r.error) || 'Could not refresh');
+      if (r && r.error === 'Invalid access key') signout();
+      return false;
+    }
+    all = r.tickets || [];
+    $('#login').classList.add('hide'); $('#app').classList.remove('hide'); $('#btnOut').classList.remove('hide');
+    $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    renderTabs(); renderList(); if (selected) renderDetail(false);
+    if (!timer) timer = setInterval(function () { load(false); }, 20000);
+    return true;
+  }
+  function signout() {
+    sessionStorage.removeItem('viit_ckey'); key = ''; if (timer) { clearInterval(timer); timer = null; }
+    $('#app').classList.add('hide'); $('#login').classList.remove('hide'); $('#btnOut').classList.add('hide');
+  }
+  function count(s) { return s === 'all' ? all.length : all.filter(function (t) { return t.status === s; }).length; }
+  function renderTabs() {
+    $('#tabs').innerHTML = '';
+    STATUS.forEach(function (s) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'tab' + (filter === s[0] ? ' on' : '');
+      b.textContent = s[1] + ' (' + count(s[0]) + ')'; b.onclick = function () { filter = s[0]; renderTabs(); renderList(); };
+      $('#tabs').appendChild(b);
+    });
+  }
+  function renderList() {
+    var rows = all.filter(function (t) { return filter === 'all' || t.status === filter; });
+    var el = $('#list'); el.innerHTML = '';
+    if (!rows.length) { el.innerHTML = '<div class="card empty">' + VIIT.icon('inbox') + '<div>No tickets here. You are all caught up.</div></div>'; return; }
+    rows.forEach(function (t) {
+      var d = document.createElement('div'); d.className = 'titem' + (selected === t.ticket_id ? ' sel' : '');
+      d.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(t.ticket_id) + '</b><span class="badge ' + esc(t.status) + '">' + esc(String(t.status).replace('_', ' ')) + '</span></div>' +
+        '<div style="font-size:13px">' + esc(t.student_name) + ' · ' + esc(t.programme) + '</div><div class="q">' + esc(t.question) + '</div>';
+      d.onclick = function () { selected = t.ticket_id; renderList(); renderDetail(true); };
+      el.appendChild(d);
+    });
+  }
+  function renderDetail(reset) {
+    var t = all.filter(function (x) { return x.ticket_id === selected; })[0];
+    var el = $('#detail');
+    if (!t) { el.innerHTML = '<p class="muted">Select a ticket on the left.</p>'; return; }
+    var keepReply = !reset && $('#f_reply') ? $('#f_reply').value : null, keepStatus = !reset && $('#f_status') ? $('#f_status').value : null;
+    el.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">' + esc(t.ticket_id) + '</h2><span class="badge ' + esc(t.status) + '">' + esc(String(t.status).replace('_', ' ')) + '</span></div>' +
+      '<dl class="kv"><dt>Student</dt><dd>' + esc(t.student_name) + '</dd>' +
+      '<dt>Phone</dt><dd>' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + '</a>' : '—') + '</dd>' +
+      '<dt>Email</dt><dd>' + (t.email ? '<a href="mailto:' + esc(t.email) + '">' + esc(t.email) + '</a>' : '—') + '</dd>' +
+      '<dt>Programme</dt><dd>' + esc(t.programme || '—') + ' · ' + esc(t.academic_year || '') + '</dd>' +
+      '<dt>Received</dt><dd>' + esc(VIIT.fmt(t.created_at)) + '</dd></dl>' +
+      '<b>Question</b><div class="qbox">' + esc(t.question) + '</div>' +
+      (t.reply ? '<div class="muted" style="font-size:13px">Last reply by ' + esc(t.replied_by) + ' · ' + esc(VIIT.fmt(t.replied_at)) + '</div>' : '') +
+      '<label>Reply to student</label><select id="f_tpl"></select>' +
+      '<textarea id="f_reply" style="margin-top:8px;min-height:120px" maxlength="2000"></textarea>' +
+      '<div class="row"><div><label>Status after saving</label><select id="f_status"><option value="in_progress">In progress</option><option value="answered">Answered</option><option value="closed">Closed</option><option value="open">Open</option></select></div></div>' +
+      '<div id="f_msg"></div><div style="margin-top:12px"><button class="primary" id="f_save" type="button">' + VIIT.icon('send') + ' Save &amp; send reply</button></div>';
+    Object.keys(TEMPLATES).forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = TEMPLATES[k]; if (!k) o.textContent = TEMPLATES[k]; $('#f_tpl').appendChild(o); });
+    $('#f_tpl').onchange = function () { if (this.value) { $('#f_reply').value = TEMPLATES[this.value]; $('#f_status').value = 'answered'; } };
+    $('#f_reply').value = keepReply != null ? keepReply : (t.reply || '');
+    $('#f_status').value = keepStatus || (t.status === 'open' ? 'answered' : t.status);
+    $('#f_save').onclick = async function () {
+      var btn = this, reply = $('#f_reply').value.trim();
+      if (!reply && $('#f_status').value === 'answered') { $('#f_msg').innerHTML = '<div class="err">Write a reply first (or choose a different status).</div>'; return; }
+      btn.disabled = true;
+      var r = await API.replyTicket(key, { ticket_id: t.ticket_id, reply: reply, status: $('#f_status').value, replied_by: who });
+      btn.disabled = false;
+      if (!r || !r.ok) { $('#f_msg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not save') + '</div>'; return; }
+      VIIT.toast('Saved ' + r.ticket_id + ' → ' + r.status); await load(false);
+    };
+  }
+
+  $('#btnIn').onclick = signin;
+  $('#l_key').addEventListener('keydown', function (e) { if (e.key === 'Enter') signin(); });
+  $('#btnOut').onclick = signout;
+  $('#btnRefresh').onclick = function () { load(false); };
+  if (who) $('#l_name').value = who;
+  if (key) load(true); else $('#login').classList.remove('hide');
+})();
+</script>
+</body>
+</html>

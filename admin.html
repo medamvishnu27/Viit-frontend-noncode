@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1437">
+<title>VIIT Admissions – Admin Console</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-roles="admin">
+<header class="top">
+  <button class="ghost hide" id="btnOut" type="button">Sign out</button>
+</header>
+
+<div class="wrap">
+  <div class="pagehead">
+    <span class="ic"><i data-i="chart"></i></span>
+    <div><h1>Admin Console</h1><p>Track how the assistant performs, turn unanswered questions into FAQs and approve content.</p></div>
+  </div>
+  <div class="card login hide" id="login">
+    <h2 style="margin-top:0">Session expired</h2><p class="muted" style="margin-top:-6px">Re-enter your admin key to continue.</p>
+    <label>Admin key</label><input id="l_key" type="password" autocomplete="off">
+    <p class="muted" id="hint" style="font-size:13px"></p>
+    <div id="loginMsg"></div>
+    <button class="primary block" id="btnIn" type="button" style="margin-top:12px"><i data-i="lock"></i> Sign in</button>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-t="dash" type="button"><i data-i="chart"></i> Dashboard</button>
+      <button class="tab" data-t="faqs" type="button"><i data-i="book"></i> FAQs</button>
+      <button class="tab" data-t="logs" type="button"><i data-i="chat"></i> Recent chats</button>
+    </div>
+
+    <section id="t_dash">
+      <div class="stats" id="stats"></div>
+      <div class="two">
+        <div><h3 class="section-title"><i data-i="alert"></i> Unanswered questions <span class="muted" style="font-weight:400;font-size:13px">– turn these into FAQs</span></h3><div id="unans"></div></div>
+        <div><h3 class="section-title"><i data-i="trend"></i> Most-used FAQs</h3><div id="topfaqs"></div></div>
+      </div>
+    </section>
+
+    <section id="t_faqs" class="hide">
+      <div class="row" style="align-items:end;margin-bottom:10px">
+        <div style="flex:2"><label style="margin-top:0">Search</label><input id="q" placeholder="Search question, answer, keywords"></div>
+        <div><label style="margin-top:0">Show</label><select id="flt"><option value="all">All</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="unapproved">Not approved yet</option></select></div>
+        <div style="flex:0 0 auto;min-width:0"><button class="primary" id="btnNew" type="button"><i data-i="plus"></i> New FAQ</button></div>
+      </div>
+      <div class="notice" style="margin-bottom:10px">A FAQ only reaches students when <b>enabled = yes</b>, and it can only be enabled with an <b>approved by</b> name. Approve each draft after the admissions team has checked it.</div>
+      <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Question</th><th>Category</th><th>Status</th><th>Approved by</th><th></th></tr></thead><tbody id="faqRows"></tbody></table></div>
+      <div class="card" style="margin-top:20px"><b class="section-title" style="display:inline-flex;margin:0"><i data-i="sparkles"></i> Test the matcher</b> <span class="muted">(uses the enabled FAQs loaded above - nothing is saved)</span>
+        <div class="row" style="margin-top:8px"><input id="tq" placeholder="Type a student question…"><button type="button" id="tgo" style="flex:0 0 auto;min-width:0"><i data-i="zap"></i> Test</button></div>
+        <div id="tres" style="margin-top:8px"></div></div>
+    </section>
+
+    <section id="t_logs" class="hide"><div class="tbl-wrap"><table><thead><tr><th>Time</th><th>Question</th><th>Result</th><th>FAQ</th></tr></thead><tbody id="logRows"></tbody></table></div></section>
+  </div>
+</div>
+
+<dialog id="dFaq">
+  <div class="dh"><span id="dTitle">FAQ</span><button class="small" type="button" data-close aria-label="Close"><i data-i="x"></i></button></div>
+  <div class="db">
+    <div class="row"><div><label>ID <small>(blank = auto)</small></label><input id="f_id" readonly placeholder="auto"></div>
+    <div><label>Category</label><input id="f_cat"></div></div>
+    <label>Question *</label><input id="f_q" maxlength="500">
+    <label>Answer *</label><textarea id="f_a" maxlength="3000"></textarea>
+    <label>Source</label><input id="f_src">
+    <label>Keywords <small>(comma separated – words students might type; multi-word phrases score extra)</small></label><textarea id="f_kw" style="min-height:60px"></textarea>
+    <div class="row"><div><label>Suggest counsellor button</label><select id="f_sc"><option value="no">no</option><option value="yes">yes</option></select></div>
+    <div><label>Enabled for students</label><select id="f_en"><option value="no">no</option><option value="yes">yes</option></select></div></div>
+    <label>Approved by <small>(staff name – required to enable)</small></label><input id="f_ap" maxlength="80">
+    <div id="fMsg"></div>
+  </div>
+  <div class="df"><button type="button" data-close>Cancel</button><button class="primary" id="fSave" type="button">Save FAQ</button></div>
+</dialog>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API;
+  VIIT.mountSettings();
+  $('#hint').textContent = VIIT.cfg().mode === 'demo' ? 'DEMO mode: use key demo-admin' : 'LIVE mode: use the admin key you set in workflow 3.';
+  var key = sessionStorage.getItem('viit_akey') || '', faqs = [], stats = null;
+
+  async function signin() {
+    key = $('#l_key').value.trim();
+    if (!key) { $('#loginMsg').innerHTML = '<div class="err">Enter the admin key.</div>'; return; }
+    var r = await API.adminFaqs(key);
+    if (!r || !r.ok) { $('#loginMsg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not sign in') + '</div>'; return; }
+    sessionStorage.setItem('viit_akey', key); faqs = r.faqs || []; show();
+  }
+  async function show() {
+    $('#login').classList.add('hide'); $('#app').classList.remove('hide'); $('#btnOut').classList.remove('hide');
+    await Promise.all([reloadFaqs(), reloadStats()]);
+  }
+  async function reloadFaqs() {
+    var r = await API.adminFaqs(key);
+    if (!r || !r.ok) { VIIT.toast((r && r.error) || 'Could not load FAQs'); if (r && r.error === 'Invalid access key') out(); return; }
+    faqs = r.faqs || []; renderFaqs();
+  }
+  async function reloadStats() {
+    var r = await API.stats(key);
+    if (!r || !r.ok) { VIIT.toast((r && r.error) || 'Could not load stats'); return; }
+    stats = r.stats; renderStats();
+  }
+  function out() { sessionStorage.removeItem('viit_akey'); key = ''; $('#app').classList.add('hide'); $('#login').classList.remove('hide'); $('#btnOut').classList.add('hide'); }
+
+  /* tabs */
+  document.querySelectorAll('#tabs .tab').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('#tabs .tab').forEach(function (x) { x.classList.toggle('on', x === b); });
+      ['dash', 'faqs', 'logs'].forEach(function (t) { $('#t_' + t).classList.toggle('hide', t !== b.dataset.t); });
+      if (b.dataset.t !== 'faqs') reloadStats();
+    };
+  });
+
+  /* dashboard */
+  function renderStats() {
+    var s = stats; if (!s) return;
+    var cards = [['Questions asked', s.total_questions, 'chat'], ['Answered from FAQs', s.answered, 'check'], ['Unanswered', s.unanswered, 'alert'], ['Answer rate', s.answer_rate + '%', 'trend'],
+      ['Open tickets', s.tickets_open, 'inbox'], ['Tickets total', s.tickets_total, 'ticket']];
+    $('#stats').innerHTML = cards.map(function (c) { return '<div class="stat"><span class="si">' + VIIT.icon(c[2]) + '</span><b>' + esc(c[1]) + '</b><span>' + esc(c[0]) + '</span></div>'; }).join('');
+    var u = $('#unans'); u.innerHTML = '';
+    if (!s.top_unanswered.length) u.innerHTML = '<div class="card muted">No unanswered questions yet.</div>';
+    s.top_unanswered.forEach(function (x) {
+      var d = document.createElement('div'); d.className = 'card'; d.style.marginBottom = '8px';
+      d.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div>' + esc(x.question) + ' <span class="badge no">×' + esc(x.count) + '</span></div></div>';
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.style.marginTop = '8px'; b.textContent = 'Create FAQ from this';
+      b.onclick = function () { openFaq({ question: x.question.charAt(0).toUpperCase() + x.question.slice(1), keywords: x.question.replace(/[?.!]/g, '') }); };
+      d.appendChild(b); u.appendChild(d);
+    });
+    var t = $('#topfaqs'); t.innerHTML = '';
+    if (!s.top_faqs.length) t.innerHTML = '<div class="card muted">No data yet.</div>';
+    s.top_faqs.forEach(function (x) {
+      var f = faqs.filter(function (y) { return y.id === x.faq_id; })[0];
+      var d = document.createElement('div'); d.className = 'card'; d.style.marginBottom = '8px';
+      d.innerHTML = esc(f ? f.question : x.faq_id) + ' <span class="badge yes">×' + esc(x.count) + '</span>'; t.appendChild(d);
+    });
+    $('#logRows').innerHTML = s.recent.map(function (r) {
+      var t = r.answer_type, cls = t === 'faq' ? 'yes' : (t === 'smalltalk' ? 'no' : 'draft');
+      return '<tr><td>' + esc(VIIT.fmt(r.timestamp)) + '</td><td>' + esc(r.question) + '</td><td><span class="badge ' + cls + '">' + esc(t) + '</span></td><td>' + esc(r.faq_id) + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="muted">No chats yet.</td></tr>';
+  }
+
+  /* FAQs table */
+  function isDraft(f) { return !f.approved_by || f.approved_by === 'DRAFT-NOT-APPROVED'; }
+  function renderFaqs() {
+    var q = $('#q').value.trim().toLowerCase(), flt = $('#flt').value;
+    var rows = faqs.filter(function (f) {
+      if (q && (f.question + ' ' + f.answer + ' ' + f.keywords).toLowerCase().indexOf(q) < 0) return false;
+      if (flt === 'enabled') return f.enabled === 'yes'; if (flt === 'disabled') return f.enabled !== 'yes'; if (flt === 'unapproved') return isDraft(f);
+      return true;
+    });
+    $('#faqRows').innerHTML = '';
+    rows.forEach(function (f) {
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + esc(f.id) + '</td><td>' + esc(f.question) + '</td><td>' + esc(f.category) + '</td>' +
+        '<td><span class="badge ' + (f.enabled === 'yes' ? 'yes' : 'no') + '">' + (f.enabled === 'yes' ? 'enabled' : 'disabled') + '</span> ' + (isDraft(f) ? '<span class="badge draft">draft</span>' : '') + '</td>' +
+        '<td>' + esc(isDraft(f) ? '—' : f.approved_by) + '</td><td style="white-space:nowrap"></td>';
+      var cell = tr.lastChild;
+      var e = document.createElement('button'); e.className = 'small'; e.type = 'button'; e.textContent = 'Edit'; e.onclick = function () { openFaq(f); }; cell.appendChild(e);
+      var a = document.createElement('button'); a.className = 'small'; a.type = 'button'; a.style.marginLeft = '6px';
+      if (f.enabled === 'yes') { a.textContent = 'Disable'; a.onclick = function () { quick(f, { enabled: 'no' }); }; }
+      else { a.textContent = 'Approve & enable'; a.onclick = function () {
+        var who = prompt('Approved by (staff name):', isDraft(f) ? '' : f.approved_by); if (!who) return; quick(f, { enabled: 'yes', approved_by: who });
+      }; }
+      cell.appendChild(a); $('#faqRows').appendChild(tr);
+    });
+    if (!rows.length) $('#faqRows').innerHTML = '<tr><td colspan="6" class="muted">No FAQs match.</td></tr>';
+  }
+  $('#q').oninput = renderFaqs; $('#flt').onchange = renderFaqs;
+  async function quick(f, patch) {
+    var r = await API.saveFaq(key, Object.assign({}, f, patch));
+    if (!r || !r.ok) { VIIT.toast((r && r.error) || 'Could not save', 4000); return; }
+    VIIT.toast('Saved ' + r.id); reloadFaqs();
+  }
+
+  /* edit dialog */
+  var dFaq = $('#dFaq');
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
+  function openFaq(f) {
+    f = f || {}; $('#dTitle').textContent = f.id ? 'Edit ' + f.id : 'New FAQ';
+    $('#f_id').value = f.id || ''; $('#f_cat').value = f.category || ''; $('#f_q').value = f.question || ''; $('#f_a').value = f.answer || '';
+    $('#f_src').value = f.source || ''; $('#f_kw').value = f.keywords || ''; $('#f_sc').value = f.suggest_counsellor || 'no';
+    $('#f_en').value = f.enabled || 'no'; $('#f_ap').value = (f.approved_by && f.approved_by !== 'DRAFT-NOT-APPROVED') ? f.approved_by : ''; $('#fMsg').innerHTML = '';
+    dFaq.showModal();
+  }
+  $('#btnNew').onclick = function () { openFaq({}); };
+  $('#fSave').onclick = async function () {
+    var btn = this; btn.disabled = true;
+    var r = await API.saveFaq(key, { id: $('#f_id').value, category: $('#f_cat').value, question: $('#f_q').value, answer: $('#f_a').value, source: $('#f_src').value,
+      keywords: $('#f_kw').value, suggest_counsellor: $('#f_sc').value, enabled: $('#f_en').value, approved_by: $('#f_ap').value });
+    btn.disabled = false;
+    if (!r || !r.ok) { $('#fMsg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not save') + '</div>'; return; }
+    dFaq.close(); VIIT.toast('Saved ' + r.id); reloadFaqs(); reloadStats();
+  };
+
+  /* matcher test */
+  $('#tgo').onclick = function () {
+    var r = window.viitAnswer($('#tq').value, faqs);
+    $('#tres').innerHTML = !r.ok ? '<div class="err">' + esc(r.error) + '</div>' :
+      '<div class="card"><span class="badge ' + (r.matched ? 'yes' : 'draft') + '">' + esc(r.type) + '</span> ' + esc(r.faq_id) + ' · score ' + esc(r.score) + '<div style="margin-top:6px">' + esc(r.answer) + '</div></div>';
+  };
+
+  $('#btnIn').onclick = signin;
+  $('#l_key').addEventListener('keydown', function (e) { if (e.key === 'Enter') signin(); });
+  $('#btnOut').onclick = out;
+  if (key) show(); else $('#login').classList.remove('hide');
+})();
+</script>
+</body>
+</html>

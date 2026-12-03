@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="VIIT Admissions – AI assistant, counsellor desk, document verification and admin console.">
+<meta name="theme-color" content="#0b1437">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<title>Sign in – VIIT Admissions</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="auth">
+<div class="auth-grid">
+  <section class="auth-hero">
+    <div class="brand"><span class="logo"><i data-i="cap"></i></span><span><b>VIIT Admissions</b><small>Smart admissions platform</small></span></div>
+    <h1>Admissions,<br><em>answered instantly.</em></h1>
+    <p class="lead">One place for students to get answers and upload documents. Counsellors pick up questions, staff verify certificates with an AI pre-check, and admins track it all.</p>
+    <div class="feat">
+      <div><span class="fi"><i data-i="bot"></i></span><b>AI FAQ assistant</b><span>Instant answers from approved admissions FAQs.</span></div>
+      <div><span class="fi"><i data-i="headset"></i></span><b>Counsellor handoff</b><span>Questions the bot can't answer go to a counsellor as a ticket.</span></div>
+      <div><span class="fi"><i data-i="filecheck"></i></span><b>AI document pre-check</b><span>Blur, mismatch and tamper flags before staff review.</span></div>
+      <div><span class="fi"><i data-i="chart"></i></span><b>Admin insights</b><span>Answer rate, unanswered questions and FAQ approvals.</span></div>
+    </div>
+    <div class="foot">
+      <div><b>24/7</b>Student support</div>
+      <div><b>4</b>Automated workflows</div>
+      <div><b>100%</b>Staff-verified decisions</div>
+    </div>
+  </section>
+
+  <section class="auth-panel">
+    <div class="auth-card">
+      <h2>Welcome back</h2>
+      <p class="sub">Choose your role to sign in to the admissions portal.</p>
+
+      <div id="already" class="okmsg hide"></div>
+
+      <div class="roles" role="radiogroup" aria-label="Select your role">
+        <button type="button" class="role" data-role="student" role="radio"><span class="ri"><i data-i="cap"></i></span><b>Student</b><span>Ask questions &amp; upload documents</span></button>
+        <button type="button" class="role" data-role="counsellor" role="radio"><span class="ri"><i data-i="headset"></i></span><b>Counsellor</b><span>Reply to tickets &amp; review documents</span></button>
+        <button type="button" class="role" data-role="admin" role="radio"><span class="ri"><i data-i="shield"></i></span><b>Admin</b><span>FAQs, analytics &amp; approvals</span></button>
+      </div>
+
+      <form class="auth-form" id="form" autocomplete="on" novalidate>
+        <label for="f_name">Full name</label>
+        <div class="field"><i data-i="user"></i><input id="f_name" autocomplete="name" maxlength="80" placeholder="Your full name"></div>
+
+        <div id="g_contact">
+          <label for="f_contact">Phone or email <small>(used to find your tickets &amp; documents)</small></label>
+          <div class="field"><i data-i="mail"></i><input id="f_contact" autocomplete="email" maxlength="100" placeholder="9876543210 or you@example.com"></div>
+        </div>
+
+        <div id="g_key" class="hide">
+          <label for="f_key"><span id="keyLabel">Access key</span></label>
+          <div class="field"><i data-i="key"></i><input id="f_key" type="password" autocomplete="current-password" placeholder="••••••••••"></div>
+        </div>
+
+        <div id="msg"></div>
+        <button class="primary block" id="go" type="submit" style="margin-top:18px"><span id="goTxt">Continue as Student</span> <i data-i="arrow"></i></button>
+        <div class="hintbox" id="hint"><i data-i="lock"></i><span id="hintTxt"></span></div>
+      </form>
+
+      <div class="auth-meta">
+        <span class="trust"><i data-i="shield"></i> Secure, role-based access</span>
+        <span id="cfgMount" style="display:flex;gap:10px;align-items:center"></span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API, cfg = VIIT.cfg();
+  VIIT.mountSettings({ mount: $('#cfgMount'), always: true, gearClass: 'linkbtn', gearLabel: 'Connection settings' });
+
+  var params = new URLSearchParams(location.search);
+  var next = params.get('next') || '';
+  var role = params.get('role') || localStorage.getItem('viit_last_role') || 'student';
+  var NEXT_OK = { student: ['student.html', 'apply.html'], counsellor: ['counsellor.html', 'documents.html'], admin: ['admin.html', 'documents.html'] };
+
+  var COPY = {
+    student: { btn: 'Continue as Student', hint: 'No password needed. Your phone or email links your tickets and documents.' },
+    counsellor: { btn: 'Sign in to Ticket Desk', key: 'Counsellor key', hint: cfg.mode === 'demo' ? 'Demo mode: use key demo-counsellor' : 'Use the counsellor key set in your n8n workflows.' },
+    admin: { btn: 'Sign in to Admin Console', key: 'Admin key', hint: cfg.mode === 'demo' ? 'Demo mode: use key demo-admin' : 'Use the admin key set in your n8n workflows.' }
+  };
+
+  function pick(r) {
+    role = COPY[r] ? r : 'student';
+    VIIT.$$('.role').forEach(function (b) { var on = b.dataset.role === role; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    $('#g_contact').classList.toggle('hide', role !== 'student');
+    $('#g_key').classList.toggle('hide', role === 'student');
+    $('#keyLabel').textContent = COPY[role].key || '';
+    $('#goTxt').textContent = COPY[role].btn;
+    $('#hintTxt').textContent = COPY[role].hint;
+    $('#msg').innerHTML = '';
+  }
+  VIIT.$$('.role').forEach(function (b) { b.onclick = function () { pick(b.dataset.role); $('#f_name').focus(); }; });
+
+  /* prefill */
+  var me = {}; try { me = JSON.parse(localStorage.getItem('viit_applicant') || '{}'); } catch (e) {}
+  $('#f_name').value = localStorage.getItem('viit_last_name') || me.name || '';
+  $('#f_contact').value = me.phone || me.email || '';
+
+  var cur = VIIT.session();
+  if (cur && VIIT.ROLES[cur.role]) {
+    var a = $('#already'); a.classList.remove('hide');
+    a.innerHTML = 'Signed in as <b>' + esc(cur.name) + '</b> (' + esc(VIIT.ROLES[cur.role].label) + '). <a href="' + VIIT.ROLES[cur.role].home + '">Continue →</a>';
+  }
+
+  function err(m) { $('#msg').innerHTML = '<div class="err">' + esc(m) + '</div>'; }
+  function busy(on) {
+    var b = $('#go'); b.disabled = on;
+    b.innerHTML = on ? '<span class="spin"></span> Verifying…' : '<span id="goTxt">' + esc(COPY[role].btn) + '</span> ' + VIIT.icon('arrow');
+  }
+
+  $('#form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var name = $('#f_name').value.trim();
+    if (!name) return err('Please enter your name.');
+    var session = { role: role, name: name };
+
+    if (role === 'student') {
+      var c = $('#f_contact').value.trim();
+      var isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c), isPhone = c.replace(/\D/g, '').length >= 10;
+      if (!isMail && !isPhone) return err('Enter a valid 10-digit phone number or email address.');
+      session.contact = c;
+    } else {
+      var k = $('#f_key').value.trim();
+      if (!k) return err('Enter your ' + COPY[role].key.toLowerCase() + '.');
+      busy(true);
+      var r = role === 'admin' ? await API.adminFaqs(k) : await API.listTickets(k, 'all');
+      busy(false);
+      if (!r || !r.ok) return err(r && r.error === 'Invalid access key' ? 'That key is not valid for the ' + COPY[role].key.replace(' key', '').toLowerCase() + ' role.' : ((r && r.error) || 'Could not verify the key.'));
+      session.key = k;
+    }
+    VIIT.setSession(session);
+    localStorage.setItem('viit_last_role', role); localStorage.setItem('viit_last_name', name);
+    location.href = NEXT_OK[role].indexOf(next) > -1 ? next : VIIT.ROLES[role].home;
+  });
+
+  pick(role);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1437">
+<title>VIIT Admissions Assistant – Student</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-roles="student">
+<header class="top">
+</header>
+
+<div class="wrap" style="max-width:900px">
+  <div class="pagehead">
+    <span class="ic"><i data-i="bot"></i></span>
+    <div><h1>AI Admissions Assistant</h1><p>Ask about programmes, admission routes, documents, hostel and more.</p></div>
+    <div class="acts">
+      <button id="btnCheck" type="button"><i data-i="ticket"></i> Check my ticket</button>
+      <button class="primary" id="btnReq" type="button"><i data-i="headset"></i> Talk to a counsellor</button>
+    </div>
+  </div>
+  <div class="notice" style="margin-bottom:14px">Answers come from approved admissions FAQs. Fees, dates, eligibility and seat availability must be confirmed by a counsellor.</div>
+  <div class="card chat" style="padding:0">
+    <div class="chat-head"><span class="bot-av"><i data-i="sparkles"></i></span><div><b>VIIT Assistant</b><span>Online · replies instantly</span></div></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="chips" id="chips"></div>
+    <form class="composer" id="form" autocomplete="off">
+      <input id="inp" placeholder="Type your question, e.g. Is hostel accommodation available?" maxlength="500" aria-label="Your question">
+      <button class="primary" id="send" type="submit" aria-label="Send"><i data-i="send"></i> Send</button>
+    </form>
+  </div>
+</div>
+
+<dialog id="dReq">
+  <div class="dh"><span>Request a counsellor</span><button class="small" type="button" data-close aria-label="Close"><i data-i="x"></i></button></div>
+  <div class="db">
+    <div id="reqBody">
+      <p class="muted" style="font-size:13px">Include your programme, academic year and question so the team can help.</p>
+      <label>Your name *</label><input id="r_name" maxlength="80">
+      <div class="row"><div><label>Phone <small>(phone or email required)</small></label><input id="r_phone" inputmode="tel" maxlength="20"></div>
+      <div><label>Email</label><input id="r_email" type="email" maxlength="100"></div></div>
+      <div class="row"><div><label>Programme</label><select id="r_prog"><option>B.Tech (first year)</option><option>B.Tech (lateral entry)</option><option>MBA</option><option>MCA</option><option>M.Tech</option><option>Not sure</option></select></div>
+      <div><label>Academic year</label><select id="r_year"><option>2026-27</option><option>2027-28</option></select></div></div>
+      <label>Your question *</label><textarea id="r_q" maxlength="1000"></textarea>
+      <div id="reqMsg"></div>
+    </div>
+  </div>
+  <div class="df"><button type="button" data-close>Cancel</button><button class="primary" type="button" id="reqSend">Send to counsellor</button></div>
+</dialog>
+
+<dialog id="dCheck">
+  <div class="dh"><span>Check my ticket</span><button class="small" type="button" data-close aria-label="Close"><i data-i="x"></i></button></div>
+  <div class="db">
+    <label>Ticket ID</label><input id="c_id" placeholder="T-20261201-1234">
+    <label>Phone or email you used</label><input id="c_contact">
+    <div id="checkMsg"></div>
+  </div>
+  <div class="df"><button type="button" data-close>Close</button><button class="primary" type="button" id="checkGo">Check</button></div>
+</dialog>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API;
+  VIIT.mountSettings();
+
+  var sid = sessionStorage.getItem('viit_sid');
+  if (!sid) { sid = 's-' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('viit_sid', sid); }
+  var lastUnanswered = '';
+
+  var msgs = $('#msgs'), inp = $('#inp');
+  function scroll() { msgs.scrollTop = msgs.scrollHeight; }
+  function add(role, html, extra) {
+    var d = document.createElement('div'); d.className = 'msg ' + role; d.innerHTML = html;
+    if (extra) d.appendChild(extra);
+    msgs.appendChild(d); scroll(); return d;
+  }
+
+  var me = VIIT.session() || {};
+  if (me.name) $('#r_name').value = me.name;
+  if (me.contact) { if (/@/.test(me.contact)) $('#r_email').value = me.contact; else $('#r_phone').value = me.contact; }
+  add('bot', (me.name ? 'Hi ' + esc(me.name.split(' ')[0]) + '! ' : 'Hi! ') + 'I can answer common questions about VIIT’s campus, programmes, admission routes, documents and facilities. What would you like to know?');
+  ['Is hostel accommodation available?', 'Which B.Tech branches are listed?', 'How do I apply for a Category B seat?', 'Which documents should I bring?', 'Can I speak to a counsellor?']
+    .forEach(function (q) {
+      var c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = q;
+      c.onclick = function () { ask(q); }; $('#chips').appendChild(c);
+    });
+
+  async function ask(q) {
+    q = (q || '').trim(); if (!q) return;
+    add('user', esc(q)); inp.value = '';
+    var typing = add('bot typing', 'Thinking'); $('#send').disabled = true;
+    var r = await API.chat(q, sid);
+    typing.remove(); $('#send').disabled = false; inp.focus();
+    if (!r || !r.ok) { add('bot', '<span style="color:var(--bad)">' + esc((r && r.error) || 'Something went wrong.') + '</span>'); return; }
+
+    var acts = null;
+    if (r.suggest_counsellor || !r.matched) {
+      acts = document.createElement('div'); acts.className = 'acts';
+      if (!r.matched) lastUnanswered = q;
+      (r.suggestions || []).forEach(function (s) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = s.question; b.onclick = function () { ask(s.question); }; acts.appendChild(b);
+      });
+      var rb = document.createElement('button'); rb.type = 'button'; rb.className = 'primary small'; rb.textContent = 'Request a counsellor';
+      rb.onclick = function () { openReq(q); }; acts.appendChild(rb);
+    }
+    var html = esc(r.answer) + (r.source ? '<span class="src">Source: ' + esc(r.source) + '</span>' : '');
+    add('bot', html, acts);
+  }
+  $('#form').addEventListener('submit', function (e) { e.preventDefault(); ask(inp.value); });
+
+  /* ---- request counsellor ---- */
+  var dReq = $('#dReq'), dCheck = $('#dCheck');
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.onclick = function () { b.closest('dialog').close(); }; });
+  function openReq(prefill) {
+    $('#r_q').value = prefill || lastUnanswered || ''; $('#reqMsg').innerHTML = ''; dReq.showModal();
+  }
+  $('#btnReq').onclick = function () { openReq(''); };
+  $('#reqSend').onclick = async function () {
+    var btn = $('#reqSend'); btn.disabled = true; $('#reqMsg').innerHTML = '';
+    var r = await API.createTicket({ student_name: $('#r_name').value, phone: $('#r_phone').value, email: $('#r_email').value,
+      programme: $('#r_prog').value, academic_year: $('#r_year').value, question: $('#r_q').value, session_id: sid });
+    btn.disabled = false;
+    if (!r || !r.ok) { $('#reqMsg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not send.') + '</div>'; return; }
+    var mine = []; try { mine = JSON.parse(localStorage.getItem('viit_my_tickets') || '[]'); } catch (e) {}
+    mine.push({ ticket_id: r.ticket_id, contact: $('#r_phone').value || $('#r_email').value }); localStorage.setItem('viit_my_tickets', JSON.stringify(mine));
+    dReq.close();
+    add('bot', 'Your request has been sent to the admissions team. <b>Your ticket ID is ' + esc(r.ticket_id) + '</b>. Keep it safe - use “Check my ticket” with this ID and the phone/email you entered to see the reply.');
+  };
+
+  /* ---- check ticket ---- */
+  $('#btnCheck').onclick = function () {
+    var mine = []; try { mine = JSON.parse(localStorage.getItem('viit_my_tickets') || '[]'); } catch (e) {}
+    if (mine.length) { $('#c_id').value = mine[mine.length - 1].ticket_id; $('#c_contact').value = mine[mine.length - 1].contact; }
+    $('#checkMsg').innerHTML = ''; dCheck.showModal();
+  };
+  $('#checkGo').onclick = async function () {
+    var btn = $('#checkGo'); btn.disabled = true;
+    var r = await API.ticketStatus($('#c_id').value, $('#c_contact').value); btn.disabled = false;
+    var m = $('#checkMsg');
+    if (!r || !r.ok) { m.innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not check.') + '</div>'; return; }
+    if (!r.found) { m.innerHTML = '<div class="err">No ticket found for that ID and phone/email. Check both and try again.</div>'; return; }
+    m.innerHTML = '<div class="card" style="margin-top:12px"><b>' + esc(r.ticket_id) + '</b> <span class="badge ' + esc(r.status) + '">' + esc(String(r.status).replace('_', ' ')) + '</span>' +
+      '<p class="muted" style="margin:6px 0">Sent ' + esc(VIIT.fmt(r.created_at)) + '</p>' +
+      (r.reply ? '<div class="qbox">' + esc(r.reply) + '</div><div class="muted" style="font-size:13px">Replied ' + esc(VIIT.fmt(r.replied_at)) + '</div>' : '<p>No reply yet. A counsellor will respond soon.</p>') + '</div>';
+  };
+})();
+</script>
+</body>
+</html>

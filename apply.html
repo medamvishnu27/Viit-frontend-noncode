@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1437">
+<title>VIIT Admissions – Apply &amp; Upload Documents</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-roles="student">
+<header class="top">
+</header>
+
+<div class="wrap" style="max-width:920px">
+  <div class="pagehead">
+    <span class="ic"><i data-i="fileup"></i></span>
+    <div><h1>Apply &amp; Upload Documents</h1><p>Upload certificates once – an AI pre-check flags issues, then admissions staff verify.</p></div>
+  </div>
+  <div class="notice" style="margin-bottom:16px">Upload clear photos or scans of your certificates. Each one is pre-checked by an automated tool and then <b>reviewed by admissions staff</b> – only staff can accept a document. Use the document channel in your official admission notice for anything it requires.</div>
+
+  <div class="card" id="cDetails">
+    <h2 style="margin-top:0"><span class="step">1</span>Your details</h2>
+    <div class="row">
+      <div><label>Full name * <small>(as on your certificates)</small></label><input id="a_name" maxlength="80"></div>
+      <div><label>Phone</label><input id="a_phone" maxlength="20" inputmode="tel"></div>
+      <div><label>Email</label><input id="a_email" maxlength="100" type="email"></div>
+    </div>
+    <div class="row">
+      <div><label>Admission route</label>
+        <select id="a_route"><option>B.Tech – Category A (counselling)</option><option>B.Tech – Category B</option><option>B.Tech – lateral entry (AP ECET)</option><option>MBA / MCA (AP ICET)</option><option>M.Tech (AP PGECET)</option><option>Other</option></select></div>
+      <div><label>Programme / branch</label><input id="a_prog" maxlength="80" placeholder="e.g. CSE"></div>
+    </div>
+    <p class="muted" style="font-size:13px;margin-bottom:0" id="appIdLine"></p>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h2 style="margin-top:0"><span class="step">2</span>Upload a document</h2>
+    <div class="row">
+      <div><label>Document type *</label><select id="u_type"></select></div>
+      <div><label>File * <small>(JPG, PNG, WEBP or PDF, under 4 MB)</small></label><input id="u_file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"></div>
+    </div>
+    <div id="u_msg"></div>
+    <div style="margin-top:12px"><button class="primary" id="u_go" type="button"><i data-i="fileup"></i> Upload &amp; run AI check</button></div>
+    <p class="muted" id="demoHint" style="font-size:12.5px;margin-bottom:0"></p>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0"><span class="step">3</span>My documents</h2><button type="button" class="small" id="btnRefresh"><i data-i="refresh"></i> Refresh</button>
+    </div>
+    <div id="myDocs" style="margin-top:10px"><p class="muted">Upload a document to start your application.</p></div>
+    <details style="margin-top:18px"><summary class="muted" style="cursor:pointer">Already applied on another device? Look up my application</summary>
+      <div class="row"><div><label>Application ID</label><input id="l_app" placeholder="APP-20261202-1234"></div><div><label>Phone or email you used</label><input id="l_contact"></div></div>
+      <div id="l_msg"></div><div style="margin-top:10px"><button type="button" id="l_go"><i data-i="search"></i> Look up</button></div>
+    </details>
+  </div>
+</div>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API, KEY = 'viit_applicant';
+  VIIT.mountSettings();
+  if (VIIT.cfg().mode === 'demo') $('#demoHint').textContent = 'DEMO mode: the "AI check" is simulated from the file name. Put blur, wrong, name, edit or cut in the file name (e.g. ssc-blur.jpg) to see the flags; any other name looks clean.';
+
+  var me = {}; try { me = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  VIIT.DOC_TYPES.forEach(function (t) { var o = document.createElement('option'); o.value = t[0]; o.textContent = t[1]; $('#u_type').appendChild(o); });
+  function fillForm() {
+    $('#a_name').value = me.name || ''; $('#a_phone').value = me.phone || ''; $('#a_email').value = me.email || '';
+    if (me.route) $('#a_route').value = me.route; $('#a_prog').value = me.programme || '';
+    $('#appIdLine').innerHTML = me.application_id ? 'Your application ID: <b>' + esc(me.application_id) + '</b> – keep it safe; you need it with your phone or email to check status elsewhere.' : 'An application ID is created when you upload your first document.';
+  }
+  function saveMe() { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch (e) {} }
+  function readForm() { me.name = $('#a_name').value.trim(); me.phone = $('#a_phone').value.trim(); me.email = $('#a_email').value.trim(); me.route = $('#a_route').value; me.programme = $('#a_prog').value.trim(); }
+
+  var STUDENT_STATUS = {
+    'Pending Staff Review': ['pending', 'Received – waiting for staff review'], 'Approved': ['approved', 'Accepted by staff'],
+    'Rejected': ['rejected', 'Not accepted'], 'Resubmission Requested': ['resub', 'Please upload again'], 'Requested by Staff': ['requested', 'Staff asked you to upload this']
+  };
+  async function refresh() {
+    if (!me.application_id) return;
+    var contact = me.phone || me.email;
+    var r = await API.docStatus(me.application_id, contact);
+    var el = $('#myDocs');
+    if (!r || !r.ok) { el.innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not load') + '</div>'; return; }
+    if (!r.found) { el.innerHTML = '<p class="muted">No documents found yet for ' + esc(me.application_id) + '.</p>'; return; }
+    var need = r.documents.filter(function (d) { return d.action_needed; });
+    var html = '';
+    need.forEach(function (d) {
+      html += '<div class="need"><b>Action needed: ' + esc(d.doc_type_label) + '</b><div>' + esc(d.staff_note || 'Please upload this document.') + '</div>' +
+        '<button type="button" class="small" data-pick="' + esc(d.doc_type) + '" style="margin-top:6px">Upload this now</button></div>';
+    });
+    var rest = r.documents.filter(function (d) { return d.file_name || !d.action_needed; });
+    html += '<div class="tbl-wrap"><table><thead><tr><th>Document</th><th>File</th><th>Uploaded</th><th>Status</th></tr></thead><tbody>' +
+      rest.map(function (d) {
+        var s = STUDENT_STATUS[d.status] || ['pending', d.status];
+        return '<tr class="' + (d.action_needed ? 'dim' : '') + '"><td>' + esc(d.doc_type_label) + '</td><td>' + esc(d.file_name || '—') + '</td><td>' + esc(VIIT.fmt(d.submitted_at)) + '</td>' +
+          '<td><span class="badge ' + s[0] + '">' + esc(s[1]) + '</span>' + (d.staff_note && d.file_name ? '<div class="muted" style="font-size:12.5px">Staff note: ' + esc(d.staff_note) + '</div>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    el.innerHTML = html;
+    VIIT.$$('[data-pick]', el).forEach(function (b) { b.onclick = function () { $('#u_type').value = b.getAttribute('data-pick'); $('#u_file').focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); }; });
+  }
+
+  $('#u_go').onclick = async function () {
+    var btn = this, msg = $('#u_msg'); readForm();
+    var f = $('#u_file').files[0], err = [];
+    if (!me.name) err.push('your name'); if (!me.phone && !me.email) err.push('a phone number or email'); if (!f) err.push('a file');
+    if (f && !/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) err.push('a JPG, PNG, WEBP or PDF file');
+    if (f && f.size > 4 * 1024 * 1024) err.push('a file smaller than 4 MB');
+    if (err.length) { msg.innerHTML = '<div class="err">Please provide ' + esc(err.join(', ')) + '.</div>'; return; }
+    saveMe(); btn.disabled = true; msg.innerHTML = '<div class="muted">Uploading and checking… this can take 10–30 seconds.</div>';
+    var r = await API.docSubmit({ student_name: me.name, phone: me.phone, email: me.email, admission_route: me.route, programme: me.programme,
+      doc_type: $('#u_type').value, application_id: me.application_id || '' }, f);
+    btn.disabled = false;
+    if (!r || !r.ok) { msg.innerHTML = '<div class="err">' + esc((r && r.error) || 'Upload failed') + '</div>'; return; }
+    me.application_id = r.application_id; saveMe(); fillForm();
+    msg.innerHTML = '<div class="okmsg">' + esc(r.message) + ' Reference <b>' + esc(r.doc_id) + '</b>.' + (r.hint ? '<br><b>Tip:</b> ' + esc(r.hint) : '') + '</div>';
+    $('#u_file').value = ''; refresh();
+  };
+  $('#btnRefresh').onclick = refresh;
+  $('#l_go').onclick = async function () {
+    var a = $('#l_app').value.trim().toUpperCase(), c = $('#l_contact').value.trim();
+    if (!a || !c) { $('#l_msg').innerHTML = '<div class="err">Enter both the application ID and your phone/email.</div>'; return; }
+    var r = await API.docStatus(a, c);
+    if (!r || !r.ok) { $('#l_msg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not look up') + '</div>'; return; }
+    if (!r.found) { $('#l_msg').innerHTML = '<div class="err">No match. Check the ID and the exact phone/email you used.</div>'; return; }
+    me.application_id = a; if (/@/.test(c)) me.email = c; else me.phone = c; me.name = me.name || r.student_name; saveMe(); fillForm(); $('#l_msg').innerHTML = ''; refresh();
+  };
+  fillForm(); refresh();
+})();
+</script>
+</body>
+</html>

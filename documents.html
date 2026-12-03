@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1437">
+<title>VIIT Admissions – Document Review Desk</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-roles="counsellor admin">
+<header class="top">
+  <button class="ghost hide" id="btnOut" type="button">Sign out</button>
+</header>
+
+<div class="wrap">
+  <div class="pagehead">
+    <span class="ic"><i data-i="filecheck"></i></span>
+    <div><h1>Document Review</h1><p>AI pre-check flags every upload – you make the final call: approve, reject or ask for a re-upload.</p></div>
+  </div>
+  <div class="card login hide" id="login">
+    <h2 style="margin-top:0">Session expired</h2><p class="muted" style="margin-top:-6px">Re-enter your staff key to continue.</p>
+    <label>Your name <small>(recorded as the reviewer)</small></label><input id="l_name" placeholder="e.g. Ms. Lakshmi">
+    <label>Counsellor key or Admin key</label><input id="l_key" type="password" autocomplete="off">
+    <p class="muted" id="hint" style="font-size:13px"></p>
+    <div id="loginMsg"></div>
+    <button class="primary block" id="btnIn" type="button" style="margin-top:12px"><i data-i="lock"></i> Open documents</button>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="row" style="align-items:center;margin-bottom:10px">
+      <div class="tabs" id="tabs" style="margin:0;flex:3"></div>
+      <div style="flex:0 0 auto;min-width:0"><button type="button" id="btnRefresh" class="small"><i data-i="refresh"></i> Refresh</button> <span class="muted" id="upd" style="font-size:12px"></span></div>
+    </div>
+    <div class="split">
+      <div class="tlist" id="list"></div>
+      <div class="card" id="detail"><div class="empty"><i data-i="filecheck"></i><div>Select a document on the left to review it.</div></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="assets/config.js"></script>
+<script src="assets/demo-data.js"></script>
+<script src="assets/match.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/shell.js"></script>
+<script>
+(function () {
+  var $ = VIIT.$, esc = VIIT.esc, API = VIIT.API;
+  VIIT.mountSettings();
+  $('#hint').textContent = VIIT.cfg().mode === 'demo' ? 'DEMO mode: use key demo-counsellor or demo-admin' : 'LIVE mode: use the counsellor key or the admin key (the keys you put in workflow 4, node "Check Key").';
+
+  var key = sessionStorage.getItem('viit_dkey') || '', who = sessionStorage.getItem('viit_dname') || '';
+  var all = [], counts = {}, filter = 'Pending Staff Review', selected = null, timer = null;
+  var TABS = [['Pending Staff Review', 'Pending'], ['Requested by Staff', 'Requested'], ['Resubmission Requested', 'Re-upload asked'], ['Approved', 'Approved'], ['Rejected', 'Rejected'], ['all', 'All']];
+  var BADGE = { 'Pending Staff Review': 'pending', 'Approved': 'approved', 'Rejected': 'rejected', 'Resubmission Requested': 'resub', 'Requested by Staff': 'requested' };
+  var NOTE_TPL = { '': '— Insert a note —', blur: 'The image is not clear. Please upload a sharp, full-page photo or scan with all four edges visible.',
+    name: 'The name on this document does not match your application. Please upload the correct document or contact the admissions office.',
+    wrong: 'This is not the document we need. Please upload the correct certificate.', orig: 'Please bring the original to the admissions office for verification.' };
+
+  async function signin() {
+    var k = $('#l_key').value.trim(), n = $('#l_name').value.trim();
+    if (!k) { $('#loginMsg').innerHTML = '<div class="err">Enter a staff key.</div>'; return; }
+    key = k; who = n || 'Staff';
+    if (await load(true)) { sessionStorage.setItem('viit_dkey', key); sessionStorage.setItem('viit_dname', who); }
+  }
+  async function load(first) {
+    var r = await API.docStaff(key, 'list', { status: 'all' });
+    if (!r || !r.ok) {
+      if (first) $('#login').classList.remove('hide'), $('#loginMsg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not load documents') + '</div>';
+      else VIIT.toast((r && r.error) || 'Could not refresh');
+      if (r && r.error === 'Invalid access key') signout();
+      return false;
+    }
+    all = r.documents || []; counts = r.counts || {};
+    $('#login').classList.add('hide'); $('#app').classList.remove('hide'); $('#btnOut').classList.remove('hide');
+    $('#upd').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    renderTabs(); renderList(); if (selected) renderDetail(false);
+    if (!timer) timer = setInterval(function () { load(false); }, 30000);
+    return true;
+  }
+  function signout() { sessionStorage.removeItem('viit_dkey'); key = ''; if (timer) { clearInterval(timer); timer = null; }
+    $('#app').classList.add('hide'); $('#login').classList.remove('hide'); $('#btnOut').classList.add('hide'); }
+  function n(s) { return s === 'all' ? all.length : (counts[s] || 0); }
+  function renderTabs() {
+    $('#tabs').innerHTML = '';
+    TABS.forEach(function (t) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'tab' + (filter === t[0] ? ' on' : ''); b.textContent = t[1] + ' (' + n(t[0]) + ')';
+      b.onclick = function () { filter = t[0]; renderTabs(); renderList(); }; $('#tabs').appendChild(b);
+    });
+  }
+  function renderList() {
+    var rows = all.filter(function (d) { return filter === 'all' || d.status === filter; });
+    var el = $('#list'); el.innerHTML = '';
+    if (!rows.length) { el.innerHTML = '<div class="card empty">' + VIIT.icon('filecheck') + '<div>Nothing in this queue.</div></div>'; return; }
+    rows.forEach(function (d) {
+      var x = document.createElement('div'); x.className = 'titem' + (selected === d.doc_id ? ' sel' : '') + (d.superseded ? ' dim' : '');
+      x.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + (d.flag_level ? '<span class="dot ' + esc(d.flag_level) + '"></span>' : '') + esc(d.student_name) + '</b>' +
+        '<span class="badge ' + (BADGE[d.status] || '') + '">' + esc(d.status) + '</span></div>' +
+        '<div style="font-size:13px">' + esc(d.doc_type_label) + ' · ' + esc(d.application_id) + '</div><div class="q">' + esc(d.flag_summary || d.staff_note || '') + '</div>';
+      x.onclick = function () { selected = d.doc_id; renderList(); renderDetail(true); }; el.appendChild(x);
+    });
+  }
+  function kv(k, v) { return '<dt>' + k + '</dt><dd>' + v + '</dd>'; }
+  function renderDetail(reset) {
+    var d = all.filter(function (x) { return x.doc_id === selected; })[0], el = $('#detail');
+    if (!d) { el.innerHTML = '<p class="muted">Select a document on the left.</p>'; return; }
+    var ex = {}; try { ex = JSON.parse(d.extracted || '{}'); } catch (e) {}
+    var flags = (d.flags || []).map(function (f) { return '<span class="flag ' + esc(f.sev) + '">' + esc(f.msg) + '</span>'; }).join('');
+    if (!flags && d.flag_level === 'green') flags = '<span class="flag green">No issues spotted by the AI – you still need to verify the original.</span>';
+    var isReqRow = d.status === 'Requested by Staff';
+    var others = all.filter(function (x) { return x.application_id === d.application_id && x.doc_id !== d.doc_id; })
+      .map(function (x) { return '<li>' + esc(x.doc_type_label) + ' – <span class="badge ' + (BADGE[x.status] || '') + '">' + esc(x.status) + '</span></li>'; }).join('');
+    var keepNote = !reset && $('#f_note') ? $('#f_note').value : '';
+    el.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">' + esc(d.doc_type_label) + '</h2><span class="badge ' + (BADGE[d.status] || '') + '">' + esc(d.status) + '</span></div>' +
+      '<dl class="kv">' + kv('Applicant', esc(d.student_name) + ' · <span class="muted">' + esc(d.application_id) + '</span>') +
+        kv('Phone', d.phone ? '<a href="tel:' + esc(d.phone) + '">' + esc(d.phone) + '</a>' : '—') + kv('Email', d.email ? '<a href="mailto:' + esc(d.email) + '">' + esc(d.email) + '</a>' : '—') +
+        kv('Route', esc(d.admission_route || '—') + ' · ' + esc(d.programme || '')) + kv('Submitted', esc(VIIT.fmt(d.submitted_at))) +
+        (isReqRow ? kv('Requested by', esc(d.requested_by)) : kv('File', d.file_url ? '<a href="' + esc(d.file_url) + '" target="_blank" rel="noopener">Open ' + esc(d.file_name) + '</a>' : esc(d.file_name || '—') + (d.file_name ? ' <span class="muted">(no Drive link)</span>' : ''))) +
+        (d.reviewed_by ? kv('Last review', esc(d.reviewed_by) + ' · ' + esc(VIIT.fmt(d.reviewed_at))) : '') + '</dl>' +
+      (isReqRow ? '<div class="need">Waiting for the student to upload. ' + (d.superseded ? '<b>They have uploaded since – see the newer document in the list.</b>' : '') + '<div class="muted">Your message: ' + esc(d.staff_note) + '</div></div>' :
+        '<b>AI pre-check</b> <span class="muted" style="font-size:13px">– triage only, never a decision' + (d.ai_confidence !== '' ? ' · confidence ' + esc(d.ai_confidence) : '') + '</span>' + flags +
+        '<dl class="kv">' + kv('Looks like', esc(d.detected_doc_type || '—')) + kv('Name read', esc(ex.name || '—')) + kv('DOB', esc(ex.dob || '—')) + kv('ID / roll no.', esc(ex.id || '—')) +
+        kv('Issued by', esc(ex.institution || '—')) + kv('Date', esc(ex.date || '—')) + kv('Marks / rank', esc(ex.marks_or_rank || '—')) + '</dl>' +
+        (d.staff_note ? '<div class="qbox"><b>Note to student:</b> ' + esc(d.staff_note) + '</div>' : '') +
+        '<label>Note to student <small>(required for reject / re-upload)</small></label><select id="f_tpl"></select>' +
+        '<textarea id="f_note" maxlength="1000" style="margin-top:8px;min-height:80px"></textarea><div id="f_msg"></div>' +
+        '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="primary" id="b_ok" type="button">' + VIIT.icon('check') + ' Approve</button><button id="b_re" type="button">' + VIIT.icon('rotate') + ' Ask to re-upload</button><button class="danger" id="b_no" type="button">' + VIIT.icon('x') + ' Reject</button></div>') +
+      (others ? '<h3 style="margin-bottom:4px">Other documents from this applicant</h3><ul style="margin-top:4px">' + others + '</ul>' : '') +
+      '<details style="margin-top:14px"' + (isReqRow ? ' open' : '') + '><summary style="cursor:pointer"><b>Request another certificate from this applicant</b></summary>' +
+      '<div class="row"><div><label>Document needed</label><select id="r_type"></select></div></div><label>Message to student</label><textarea id="r_msg" maxlength="1000" style="min-height:70px" placeholder="e.g. Please upload your caste certificate issued by the Tahsildar."></textarea>' +
+      '<div id="r_res"></div><div style="margin-top:10px"><button id="r_go" type="button">' + VIIT.icon('send') + ' Send request</button></div></details>';
+
+    if (!isReqRow) {
+      Object.keys(NOTE_TPL).forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = NOTE_TPL[k]; $('#f_tpl').appendChild(o); });
+      $('#f_tpl').onchange = function () { if (this.value) $('#f_note').value = NOTE_TPL[this.value]; };
+      $('#f_note').value = keepNote;
+      var decide = async function (decision, label) {
+        var note = $('#f_note').value.trim();
+        if (decision !== 'approve' && !note) { $('#f_msg').innerHTML = '<div class="err">Write a note for the student first.</div>'; return; }
+        if (!confirm(label + ' this document for ' + d.student_name + '?')) return;
+        ['b_ok', 'b_re', 'b_no'].forEach(function (i) { $('#' + i).disabled = true; });
+        var r = await API.docStaff(key, 'review', { doc_id: d.doc_id, decision: decision, note: note, reviewer: who });
+        if (!r || !r.ok) { $('#f_msg').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not save') + '</div>'; ['b_ok', 'b_re', 'b_no'].forEach(function (i) { $('#' + i).disabled = false; }); return; }
+        VIIT.toast('Saved → ' + r.status); await load(false);
+      };
+      $('#b_ok').onclick = function () { decide('approve', 'Approve'); };
+      $('#b_re').onclick = function () { decide('resubmit', 'Ask for a new upload of'); };
+      $('#b_no').onclick = function () { decide('reject', 'Reject'); };
+    }
+    VIIT.DOC_TYPES.forEach(function (t) { var o = document.createElement('option'); o.value = t[0]; o.textContent = t[1]; $('#r_type').appendChild(o); });
+    $('#r_go').onclick = async function () {
+      var msg = $('#r_msg').value.trim();
+      if (!msg) { $('#r_res').innerHTML = '<div class="err">Write a message for the student.</div>'; return; }
+      var r = await API.docStaff(key, 'request', { application_id: d.application_id, doc_type: $('#r_type').value, message: msg, student_name: d.student_name,
+        phone: d.phone, email: d.email, admission_route: d.admission_route, programme: d.programme, reviewer: who });
+      if (!r || !r.ok) { $('#r_res').innerHTML = '<div class="err">' + esc((r && r.error) || 'Could not send') + '</div>'; return; }
+      VIIT.toast('Request sent – the student will see it under My documents'); $('#r_msg').value = ''; await load(false);
+    };
+  }
+
+  $('#btnIn').onclick = signin;
+  $('#l_key').addEventListener('keydown', function (e) { if (e.key === 'Enter') signin(); });
+  $('#btnOut').onclick = signout; $('#btnRefresh').onclick = function () { load(false); };
+  if (who) $('#l_name').value = who; if (key) load(true); else $('#login').classList.remove('hide');
+})();
+</script>
+</body>
+</html>
